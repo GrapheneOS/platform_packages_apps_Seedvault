@@ -41,9 +41,7 @@ android_library {
     optimize: {
         enabled: false,
     },
-    javacflags: [
-        "-Aroom.schemaLocation=packages/apps/Seedvault/storage/lib/schemas",
-    ],
+    room_schema_dir: "schemas",
     kotlincflags: [
         "-opt-in=kotlin.RequiresOptIn",
     ],
