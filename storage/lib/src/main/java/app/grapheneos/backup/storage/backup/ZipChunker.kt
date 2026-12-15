@@ -76,7 +76,7 @@ internal class ZipChunker(
         reset()
     }
 
-    private fun reset() {
+    fun reset() {
         files.clear()
         outputStream.reset()
         zipOutputStream = NameZipOutputStream(outputStream)

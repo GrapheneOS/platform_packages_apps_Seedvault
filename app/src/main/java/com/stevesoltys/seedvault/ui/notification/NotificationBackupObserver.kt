@@ -143,6 +143,12 @@ internal class NotificationBackupObserver(
      *   as a whole failed.
      */
     override fun backupFinished(status: Int) {
+        if (BackupRequester.isCancelled) {
+            Log.i(TAG, "Backup cancelled by user. Status: $status")
+            runBlocking { appBackupManager.afterBackupFinished(false) }
+            nm.cancelBackupNotification()
+            return
+        }
         if (status == ERROR_BACKUP_CANCELLED) {
             val packageName = errorPackageName
             if (packageName == null) {
@@ -185,7 +191,9 @@ internal class NotificationBackupObserver(
     }
 
     private fun showProgressNotification(packageName: String?) {
-        if (packageName == null || currentPackage == packageName) return
+        if (packageName == null || currentPackage == packageName || BackupRequester.isCancelled) {
+            return
+        }
 
         if (isLoggable(TAG, INFO)) Log.i(
             TAG, "Showing progress notification for " +

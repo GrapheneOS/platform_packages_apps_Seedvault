@@ -123,17 +123,21 @@ class FileBackupWorker(
             if (tags.contains(TAG_RESCHEDULE)) result
             else Result.success()
         } finally {
-            // run app backup now
-            if (backupRequester.isAppBackupEnabled) AppBackupWorker.scheduleNow(applicationContext)
-            // we also don't use work-chaining to run the app backups afterwards,
-            // because there we don't get proper WorkInfo.State reporting
-            // which is needed by BackupStateManager for tracking when backup is running
+            if (!isStopped) {
+                // run app backup now
+                if (backupRequester.isAppBackupEnabled) {
+                    AppBackupWorker.scheduleNow(applicationContext)
+                }
+                // we also don't use work-chaining to run the app backups afterwards,
+                // because there we don't get proper WorkInfo.State reporting
+                // which is needed by BackupStateManager for tracking when backup is running
 
-            // schedule next backup, because the old one gets lost
-            // when scheduling a OneTimeWorkRequest with the same unique name via scheduleNow()
-            if (tags.contains(TAG_RESCHEDULE) && backupRequester.isBackupEnabled) {
-                // needs to use CANCEL_AND_REENQUEUE otherwise it doesn't get scheduled
-                schedule(applicationContext, settingsManager, CANCEL_AND_REENQUEUE)
+                // schedule next backup, because the old one gets lost
+                // when scheduling a OneTimeWorkRequest with the same unique name via scheduleNow()
+                if (tags.contains(TAG_RESCHEDULE) && backupRequester.isBackupEnabled) {
+                    // needs to use CANCEL_AND_REENQUEUE otherwise it doesn't get scheduled
+                    schedule(applicationContext, settingsManager, CANCEL_AND_REENQUEUE)
+                }
             }
         }
     }

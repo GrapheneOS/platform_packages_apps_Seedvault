@@ -160,6 +160,13 @@ class SettingsFragment : PreferenceFragmentCompat() {
             backupFileCheck.isEnabled = allowed
         }
 
+        viewModel.backupRunning.observe(viewLifecycleOwner) { running ->
+            toolbar.menu.findItem(R.id.action_cancel_backup)?.apply {
+                isVisible = running
+                isEnabled = running
+            }
+        }
+
         viewModel.lastBackupTime.observe(viewLifecycleOwner) { time ->
             setAppBackupStatusSummary(time)
         }
@@ -224,6 +231,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
                     }
                 }
             }
+            true
+        }
+        R.id.action_cancel_backup -> {
+            item.isEnabled = false
+            viewModel.cancelBackup()
             true
         }
         R.id.action_restore -> {

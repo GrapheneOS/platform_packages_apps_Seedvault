@@ -10,10 +10,14 @@ import com.stevesoltys.seedvault.proto.Snapshot
 import com.stevesoltys.seedvault.transport.TransportTest
 import io.mockk.Runs
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import app.grapheneos.seedvault.chunker.Chunk
 import app.grapheneos.seedvault.chunker.Chunker
@@ -163,5 +167,30 @@ internal class BackupReceiverTest : TransportTest() {
         // data should be all empty, not include blob1
         assertEquals(emptyList<String>(), backupData.chunkIds)
         assertEquals(emptyMap<String, Snapshot.Blob>(), backupData.blobMap)
+    }
+
+    @Test
+    fun `readFromStream discards remaining chunks and releases owner when cancelled`() {
+        val chunk1 = Chunk(0, 1, byteArrayOf(1), chunkId1)
+        val chunk2 = Chunk(0, 1, byteArrayOf(2), chunkId2)
+        every { chunker.addBytes(any()) } returns sequenceOf(chunk1)
+        every { chunker.finalize() } returns sequenceOf(chunk2)
+        every { blobCache[chunkId1] } returns null
+        coEvery { blobCreator.createNewBlob(chunk1) } coAnswers {
+            currentCoroutineContext().cancel()
+            blob1
+        }
+        every { blobCache.saveNewBlob(chunkId1, blob1) } just Runs
+
+        val bytes = ByteArray(DEFAULT_BUFFER_SIZE * 2)
+        assertThrows<CancellationException> {
+            runBlocking { backupReceiver.readFromStream("foo", ByteArrayInputStream(bytes)) }
+        }
+        verify { chunker.finalize() }
+        coVerify(exactly = 0) { blobCreator.createNewBlob(chunk2) }
+        runBlocking {
+            every { chunker.addBytes(ByteArray(0)) } returns emptySequence()
+            backupReceiver.addBytes("bar", ByteArray(0))
+        }
     }
 }

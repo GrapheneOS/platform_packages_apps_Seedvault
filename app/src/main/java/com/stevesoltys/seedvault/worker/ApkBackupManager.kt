@@ -19,6 +19,9 @@ import com.stevesoltys.seedvault.transport.backup.PackageService
 import com.stevesoltys.seedvault.transport.backup.isStopped
 import com.stevesoltys.seedvault.ui.notification.BackupNotificationManager
 import com.stevesoltys.seedvault.ui.notification.getAppName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import app.grapheneos.seedvault.core.backends.isOutOfSpace
 import java.io.IOException
 
@@ -45,9 +48,11 @@ internal class ApkBackupManager(
             // Since an APK backup does not change the [packageState], we first record it for all
             // packages that don't get backed up.
             recordNotBackedUpPackages()
+            currentCoroutineContext().ensureActive()
             if (!backendManager.canDoBackupNow()) throw IllegalStateException("can't do backup now")
             // Upload current icons, so we can show them to user before restore
             uploadIcons()
+            currentCoroutineContext().ensureActive()
             // Now, if APK backups are enabled by the user, we back those up.
             if (settingsManager.backupApks()) {
                 backUpApks()
@@ -63,6 +68,7 @@ internal class ApkBackupManager(
     private suspend fun backUpApks() {
         val apps = packageService.allUserPackages
         apps.forEachIndexed { i, packageInfo ->
+            currentCoroutineContext().ensureActive()
             // the situation may change, so stop backup when it does by throwing exception
             if (!backendManager.canDoBackupNow()) throw IllegalStateException("can't do backup now")
 
@@ -110,6 +116,7 @@ internal class ApkBackupManager(
         try {
             iconManager.uploadIcons()
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Error uploading icons: ", e)
         }
     }

@@ -11,6 +11,8 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.Build
 import android.text.format.Formatter
 import android.util.Log
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okio.Buffer
 import app.grapheneos.backup.storage.api.BackupObserver
 import app.grapheneos.backup.storage.crypto.ChunkCrypto
@@ -146,11 +148,15 @@ internal class Backup(
         availableChunkIds: Set<String>,
         backupObserver: BackupObserver?,
     ) {
-        if (!backendManager.canDoBackupNow()) {
+        val coroutineContext = currentCoroutineContext()
+        val wasAborted = {
+            coroutineContext.ensureActive()
+            !backendManager.canDoBackupNow()
+        }
+        if (wasAborted()) {
             Log.w(TAG, "backupFiles(): Can't do backup right now, aborting...")
             throw IOException("Metered Network")
         }
-        val wasAborted = { !backendManager.canDoBackupNow() }
         val startTime = System.currentTimeMillis()
         val numSmallFiles = filesResult.smallFiles.size
         val smallResult = measure("Backing up $numSmallFiles small files") {
@@ -161,7 +167,7 @@ internal class Backup(
                 backupObserver = backupObserver,
             )
         }
-        if (!backendManager.canDoBackupNow()) {
+        if (wasAborted()) {
             Log.w(TAG, "backupFiles(): Can't do backup right now, aborting...")
             throw IOException("Metered Network")
         }

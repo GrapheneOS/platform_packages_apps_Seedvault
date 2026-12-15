@@ -23,6 +23,7 @@ import android.widget.Toast.LENGTH_LONG
 import androidx.annotation.UiThread
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.asLiveData
 import androidx.lifecycle.liveData
 import androidx.lifecycle.map
 import androidx.lifecycle.switchMap
@@ -92,6 +93,7 @@ internal class SettingsViewModel(
     val isFirstStart get() = settingsManager.isFirstStart
 
     private val isBackupRunning: StateFlow<Boolean>
+    internal val backupRunning: LiveData<Boolean>
     private val isCheckOrPruneRunning: StateFlow<Boolean>
     private val mBackupPossible = MutableLiveData<BackupPermission>(BackupRestricted())
     val backupPossible: LiveData<BackupPermission> = mBackupPossible
@@ -152,6 +154,7 @@ internal class SettingsViewModel(
             started = SharingStarted.Eagerly,
             initialValue = false,
         )
+        backupRunning = isBackupRunning.asLiveData()
         isCheckOrPruneRunning = backupStateManager.isCheckOrPruneRunning.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -237,6 +240,13 @@ internal class SettingsViewModel(
     internal fun backupNow() {
         val reschedule = !backendManager.isOnRemovableDrive
         requestFilesAndAppBackup(app, settingsManager, backupManager, reschedule)
+    }
+
+    internal fun cancelBackup() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val reschedule = !backendManager.isOnRemovableDrive && backupRequester.isBackupEnabled
+            BackupRequester.cancelFilesAndAppBackup(app, settingsManager, backupManager, reschedule)
+        }
     }
 
     private fun getAppStatusResult(): LiveData<AppStatusResult> = liveData(Dispatchers.Default) {

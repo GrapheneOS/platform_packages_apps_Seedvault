@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.provider.Settings.Secure.ANDROID_ID
 import android.util.Log
 import androidx.annotation.WorkerThread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -198,6 +199,7 @@ public class StorageBackup(
                 backup.runBackup(backupObserver)
                 true
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.e(TAG, "Error during backup", e)
                 false
             } finally {

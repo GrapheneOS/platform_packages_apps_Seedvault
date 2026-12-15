@@ -21,7 +21,10 @@ import com.stevesoltys.seedvault.backend.BackendManager
 import com.stevesoltys.seedvault.repo.AppBackupManager
 import com.stevesoltys.seedvault.ui.notification.BackupNotificationManager
 import com.stevesoltys.seedvault.ui.notification.NOTIFICATION_ID_OBSERVER
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -55,6 +58,7 @@ class AppBackupWorker(
     private val appBackupManager: AppBackupManager by inject()
     private val backendManager: BackendManager by inject()
     private val nm: BackupNotificationManager by inject()
+    private var backupRequested = false
 
     override suspend fun doWork(): Result {
         Log.i(TAG, "Start worker  $this ($id)")
@@ -76,9 +80,18 @@ class AppBackupWorker(
                 nm.onInsufficientSpaceError()
                 return Result.failure()
             }
-            val result = doBackup()
+            val result = try {
+                doBackup()
+            } finally {
+                if (!backupRequested) {
+                    withContext(NonCancellable) {
+                        appBackupManager.afterBackupFinished(false)
+                    }
+                    nm.cancelBackupNotification()
+                }
+            }
             // show error notification if backup wasn't successful
-            if (result != Result.success()) {
+            if (result != Result.success() && !isStopped) {
                 nm.onBackupError(
                     backendUnavailable = !backendManager.canDoBackupNow(),
                     removableDrive = backendManager.isOnRemovableDrive,
@@ -94,6 +107,7 @@ class AppBackupWorker(
             try {
                 appBackupManager.beforeBackup()
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.e(TAG, "Error during 'beforeBackup': ", e)
                 return Result.retry()
             }
@@ -108,6 +122,7 @@ class AppBackupWorker(
                 Log.i(TAG, "Stopping, because s:$isStopped c:${backendManager.canDoBackupNow()}")
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.e(TAG, "Error backing up APKs: ", e)
             return Result.retry()
         }
@@ -115,6 +130,8 @@ class AppBackupWorker(
         if (!isStopped && backupRequester.isBackupEnabled && backendManager.canDoBackupNow()) {
             Log.i(TAG, "Backup is enabled, request backup...")
             if (!backupRequester.requestBackup()) return Result.retry()
+            backupRequested = true
+            if (isStopped) backupRequester.cancel()
         } else {
             Log.i(TAG, "Stopping, because s:$isStopped c:${backendManager.canDoBackupNow()}")
         }

@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo.FLAG_ALLOW_BACKUP
 import android.content.pm.ApplicationInfo.FLAG_INSTALLED
 import android.content.pm.ApplicationInfo.FLAG_STOPPED
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import com.stevesoltys.seedvault.backend.BackendManager
 import com.stevesoltys.seedvault.metadata.PackageMetadata
 import com.stevesoltys.seedvault.metadata.PackageState.NOT_ALLOWED
@@ -29,6 +30,9 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -58,9 +62,11 @@ internal class ApkBackupManagerTest : TransportTest() {
 
     private val packageMetadata: PackageMetadata = mockk()
     private val snapshotCreator: SnapshotCreator = mockk()
+    private val packageManager: PackageManager = mockk(relaxed = true)
 
     init {
         every { appBackupManager.snapshotCreator } returns snapshotCreator
+        every { context.packageManager } returns packageManager
     }
 
     @Test
@@ -297,6 +303,42 @@ internal class ApkBackupManagerTest : TransportTest() {
         verify {
             metadataManager.onPackageDoesNotGetBackedUp(packageInfo, NOT_ALLOWED)
         }
+    }
+
+    @Test
+    fun `backup stops promptly when cancelled during APK loop`() {
+        val packages = listOf(
+            PackageInfo().apply { packageName = "org.example.1" },
+            PackageInfo().apply { packageName = "org.example.2" },
+        )
+        expectAllAppsWillGetBackedUp()
+        coEvery { iconManager.uploadIcons() } just Runs
+        every { settingsManager.backupApks() } returns true
+        every { packageService.allUserPackages } returns packages
+        every { backendManager.canDoBackupNow() } returns true
+        every { snapshotManager.latestSnapshot } returns snapshot
+        every { nm.onApkBackup(packages[0].packageName, any(), 0, packages.size) } just Runs
+        coEvery { apkBackup.backupApkIfNecessary(packages[0], snapshot) } coAnswers {
+            currentCoroutineContext().cancel()
+        }
+        every { nm.cancelBackupNotification() } just Runs
+
+        assertThrows<CancellationException> { runBlocking { apkBackupManager.backup() } }
+        coVerify(exactly = 1) { apkBackup.backupApkIfNecessary(packages[0], snapshot) }
+        coVerify(exactly = 0) { apkBackup.backupApkIfNecessary(packages[1], any()) }
+        verify { nm.cancelBackupNotification() }
+    }
+
+    @Test
+    fun `backup rethrows cancellation from icon upload`() {
+        expectAllAppsWillGetBackedUp()
+        every { backendManager.canDoBackupNow() } returns true
+        coEvery { iconManager.uploadIcons() } throws CancellationException()
+        every { nm.cancelBackupNotification() } just Runs
+
+        assertThrows<CancellationException> { runBlocking { apkBackupManager.backup() } }
+        verify(exactly = 0) { settingsManager.backupApks() }
+        verify { nm.cancelBackupNotification() }
     }
 
     private suspend fun expectUploadIcons() {

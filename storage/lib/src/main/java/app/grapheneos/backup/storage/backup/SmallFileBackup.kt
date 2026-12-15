@@ -7,6 +7,7 @@ package app.grapheneos.backup.storage.backup
 
 import android.content.ContentResolver
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import app.grapheneos.backup.storage.api.BackupObserver
 import app.grapheneos.backup.storage.content.ContentFile
 import app.grapheneos.backup.storage.content.DocFile
@@ -67,7 +68,12 @@ internal class SmallFileBackup(
             } else true
         }
         changedFiles.windowed(2, 1, true).forEach { window ->
-            if (wasAborted()) throw IOException("Metered Network")
+            try {
+                if (wasAborted()) throw IOException("Metered Network")
+            } catch (e: CancellationException) {
+                zipChunker.reset()
+                throw e
+            }
             val file = window[0]
             val result = try {
                 makeZipChunk(window, missingChunkIds)

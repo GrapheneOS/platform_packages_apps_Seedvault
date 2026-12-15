@@ -12,6 +12,7 @@ import android.os.RemoteException
 import android.util.Log
 import androidx.annotation.UiThread
 import androidx.annotation.WorkerThread
+import androidx.work.ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE
 import androidx.work.WorkInfo.State.RUNNING
 import androidx.work.WorkManager
 import com.stevesoltys.seedvault.settings.SettingsManager
@@ -43,6 +44,10 @@ internal class BackupRequester(
 ) : KoinComponent {
 
     companion object {
+        @Volatile
+        internal var isCancelled: Boolean = false
+            private set
+
         @UiThread
         fun requestFilesAndAppBackup(
             context: Context,
@@ -91,6 +96,46 @@ internal class BackupRequester(
                 false
             }
         }
+
+        @WorkerThread
+        fun cancelFilesAndAppBackup(
+            context: Context,
+            settingsManager: SettingsManager,
+            backupManager: IBackupManager,
+            reschedule: Boolean,
+        ) {
+            Log.i(TAG, "Cancelling running backup...")
+            val workManager = WorkManager.getInstance(context)
+            val fileBackupState = try {
+                workManager.getWorkInfosForUniqueWork(FileBackupWorker.UNIQUE_WORK_NAME).get()
+                    .getOrNull(0)?.state
+            } catch (e: Exception) {
+                Log.e(TAG, "Error determining FileBackupWorker state: ", e)
+                null
+            }
+            if (fileBackupState == RUNNING) {
+                if (reschedule) {
+                    FileBackupWorker.schedule(context, settingsManager, CANCEL_AND_REENQUEUE)
+                } else {
+                    FileBackupWorker.unschedule(context)
+                }
+            }
+            try {
+                workManager.cancelUniqueWork(AppBackupWorker.UNIQUE_WORK_NAME).result.get()
+            } catch (e: Exception) {
+                Log.e(TAG, "Error cancelling AppBackupWorker: ", e)
+            }
+            cancelFrameworkBackup(backupManager)
+        }
+
+        private fun cancelFrameworkBackup(backupManager: IBackupManager) {
+            isCancelled = true
+            try {
+                backupManager.cancelBackups()
+            } catch (e: RemoteException) {
+                Log.e(TAG, "Error cancelling framework backup: ", e)
+            }
+        }
     }
 
     /**
@@ -119,8 +164,11 @@ internal class BackupRequester(
     fun requestBackup(): Boolean {
         if (packageIndex != 0) error("requestBackup() called more than once!")
 
+        isCancelled = false
         return request(getNextChunk())
     }
+
+    fun cancel() = cancelFrameworkBackup(backupManager)
 
     /**
      * Returns true, if there are more packages waiting to get backed up by calling [requestNext].
@@ -156,6 +204,7 @@ internal class BackupRequester(
         }
         return if (result == BackupManager.SUCCESS) {
             Log.i(TAG, "Backup request succeeded")
+            if (isCancelled) cancelFrameworkBackup(backupManager)
             true
         } else {
             Log.e(TAG, "Backup request failed: $result")
