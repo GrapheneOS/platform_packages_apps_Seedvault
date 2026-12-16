@@ -8,6 +8,8 @@ package com.stevesoltys.seedvault.repo
 import androidx.annotation.WorkerThread
 import com.stevesoltys.seedvault.crypto.Crypto
 import com.stevesoltys.seedvault.proto.Snapshot.Blob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import app.grapheneos.seedvault.chunker.Chunk
 import app.grapheneos.seedvault.chunker.Chunker
 import app.grapheneos.seedvault.chunker.GearTableCreator
@@ -99,12 +101,16 @@ internal class BackupReceiver(
     @Throws(IOException::class)
     suspend fun finalize(owner: String): BackupData {
         checkOwner(owner)
+        var drained = false
         try {
+            currentCoroutineContext().ensureActive()
             chunker.finalize().forEach { chunk ->
                 onNewChunk(chunk)
             }
+            drained = true
             return BackupData(chunks.toList(), blobMap.toMap())
         } finally {
+            if (!drained) chunker.finalize().forEach { _ -> }
             chunks.clear()
             blobMap.clear()
             this.owner = null
@@ -112,6 +118,7 @@ internal class BackupReceiver(
     }
 
     private suspend fun onNewChunk(chunk: Chunk) {
+        currentCoroutineContext().ensureActive()
         chunks.add(chunk.hash)
 
         val existingBlob = blobCache[chunk.hash]
